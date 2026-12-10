@@ -72,6 +72,7 @@ interface PasteViewerProps {
 export function PasteViewer({
   id,
   content,
+  createdAt,
   expiresAt,
   initialNow,
   isNewlyCreated = false,
@@ -114,7 +115,13 @@ export function PasteViewer({
     return <ExpiredNotice />;
   }
 
-  const isExpiringSoon = remainingMs < 60_000;
+  const totalDurationMs = Math.max(1, expiresAt - createdAt);
+  const lifePercent = Math.max(
+    0,
+    Math.min(100, (remainingMs / totalDurationMs) * 100)
+  );
+  const isCritical = remainingMs < 60_000;
+  const isWarning = !isCritical && remainingMs < 5 * 60_000;
 
   async function copyLink() {
     const urlToCopy =
@@ -145,8 +152,28 @@ export function PasteViewer({
   return (
     <div className="space-y-4">
       {isNewlyCreated && (
-        <div className="flex flex-col gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200 sm:flex-row sm:items-center sm:justify-between">
-          <span>Paste published. Anyone with this link can view it until it expires:</span>
+        <div className="flex flex-col gap-3 rounded-xl border border-emerald-300/80 bg-emerald-50/90 px-4 py-3 text-xs text-emerald-950 shadow-2xs dark:border-emerald-800/60 dark:bg-emerald-950/35 dark:text-emerald-100 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            </span>
+            <span className="font-medium">
+              Snippet published. Share this link before it expires:
+            </span>
+          </div>
+
           <div className="flex items-center gap-2">
             <input
               type="text"
@@ -154,12 +181,12 @@ export function PasteViewer({
               value={shareUrl}
               onClick={(e) => e.currentTarget.select()}
               aria-label="Shareable paste link"
-              className="mono w-full sm:w-64 rounded border border-emerald-300 bg-white/80 px-2 py-1 text-xs text-emerald-950 outline-none dark:border-emerald-800 dark:bg-black/30 dark:text-emerald-100"
+              className="mono w-full rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs text-emerald-950 outline-none focus:border-emerald-500 dark:border-emerald-800 dark:bg-black/35 dark:text-emerald-100 sm:w-64"
             />
             <button
               type="button"
               onClick={copyLink}
-              className="shrink-0 rounded bg-emerald-700 px-2.5 py-1 font-medium text-white hover:opacity-90 cursor-pointer"
+              className="shrink-0 rounded-lg bg-emerald-700 px-3 py-1.5 font-medium text-white transition-opacity hover:opacity-90 cursor-pointer"
             >
               {copiedLink ? 'Copied!' : 'Copy link'}
             </button>
@@ -167,77 +194,129 @@ export function PasteViewer({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium tabular-nums ${
-              isExpiringSoon
-                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                : 'bg-[var(--surface-muted)] text-[var(--text)]'
-            }`}
-          >
+      <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
             <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                isExpiringSoon ? 'bg-amber-500' : 'bg-emerald-500'
+              className={`inline-flex items-center gap-2 rounded-full px-3 py-1 font-medium tabular-nums ${
+                isCritical
+                  ? 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300'
+                  : isWarning
+                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                    : 'bg-[var(--surface-muted)] text-[var(--text)]'
               }`}
-            />
-            Expires in {formatCountdown(remainingMs)}
-          </span>
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isCritical
+                    ? 'animate-pulse bg-red-500'
+                    : isWarning
+                      ? 'bg-amber-500'
+                      : 'bg-emerald-500'
+                }`}
+              />
+              <span>Expires in {formatCountdown(remainingMs)}</span>
+            </span>
 
-          <span className="text-[var(--text-muted)]">
-            {lineCount} {lineCount === 1 ? 'line' : 'lines'} &middot;{' '}
-            {formatBytes(byteLength)}
-          </span>
+            <span className="text-[var(--text-muted)] tabular-nums">
+              {lineCount} {lineCount === 1 ? 'line' : 'lines'} &middot;{' '}
+              {formatBytes(byteLength)}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => setWrapLines((v) => !v)}
+              className={`rounded-lg border px-2.5 py-1.5 font-medium transition-colors cursor-pointer ${
+                wrapLines
+                  ? 'border-[var(--border-strong)] bg-[var(--surface-muted)] text-[var(--text)]'
+                  : 'border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              {wrapLines ? 'No wrap' : 'Wrap'}
+            </button>
+
+            <button
+              type="button"
+              onClick={copyContent}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1.5 font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)] cursor-pointer"
+            >
+              {copiedText ? 'Copied text' : 'Copy text'}
+            </button>
+
+            <button
+              type="button"
+              onClick={copyLink}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1.5 font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)] cursor-pointer"
+            >
+              {copiedLink ? 'Copied link' : 'Copy link'}
+            </button>
+
+            <Link
+              href="/"
+              className="inline-flex items-center rounded-lg bg-[var(--accent)] px-3 py-1.5 font-medium text-[var(--accent-text)] transition-colors hover:bg-[var(--accent-hover)]"
+            >
+              New paste
+            </Link>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => setWrapLines((v) => !v)}
-            className="rounded-md border border-[var(--border)] px-2.5 py-1 font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
-          >
-            {wrapLines ? 'No wrap' : 'Wrap'}
-          </button>
-          <button
-            type="button"
-            onClick={copyContent}
-            className="rounded-md border border-[var(--border)] px-2.5 py-1 font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
-          >
-            {copiedText ? 'Copied text' : 'Copy text'}
-          </button>
-          <button
-            type="button"
-            onClick={copyLink}
-            className="rounded-md border border-[var(--border)] px-2.5 py-1 font-medium hover:bg-[var(--surface-muted)] cursor-pointer"
-          >
-            {copiedLink ? 'Copied link' : 'Copy link'}
-          </button>
-          <Link
-            href="/"
-            className="rounded-md bg-[var(--accent)] px-2.5 py-1 font-medium text-[var(--accent-text)] hover:opacity-90"
-          >
-            New paste
-          </Link>
+        <div className="h-0.5 w-full bg-[var(--surface-muted)]">
+          <div
+            className={`h-full transition-all duration-500 ${
+              isCritical
+                ? 'bg-red-500'
+                : isWarning
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-500'
+            }`}
+            style={{ width: `${lifePercent}%` }}
+          />
         </div>
       </div>
 
       {copyError && (
         <div
           role="alert"
-          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 break-all"
+          className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 break-all"
         >
           {copyError}
         </div>
       )}
 
-      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
-        <pre
-          className={`p-4 text-sm leading-relaxed ${
-            wrapLines ? 'whitespace-pre-wrap break-words' : 'overflow-x-auto'
-          }`}
-        >
-          <code>{content}</code>
-        </pre>
+      <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+        <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-2 text-xs text-[var(--text-muted)]">
+          <div className="flex items-center gap-2">
+            <span className="mono font-medium text-[var(--text)]">{id}</span>
+            <span className="text-[var(--text-subtle)]">&middot;</span>
+            <span>Plain text</span>
+          </div>
+          <span className="text-[11px] text-[var(--text-subtle)]">Read-only</span>
+        </div>
+
+        <div className={wrapLines ? '' : 'overflow-x-auto'}>
+          <div className="flex min-w-full">
+            {!wrapLines && (
+              <div
+                aria-hidden="true"
+                className="mono select-none border-r border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-4 text-right text-[12px] leading-6 text-[var(--text-subtle)]"
+              >
+                {Array.from({ length: lineCount }, (_, idx) => (
+                  <div key={idx}>{idx + 1}</div>
+                ))}
+              </div>
+            )}
+
+            <pre
+              className={`flex-1 p-4 text-[13.5px] leading-6 ${
+                wrapLines ? 'whitespace-pre-wrap break-words' : ''
+              }`}
+            >
+              <code>{content}</code>
+            </pre>
+          </div>
+        </div>
       </div>
     </div>
   );
