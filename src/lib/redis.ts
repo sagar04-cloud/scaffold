@@ -38,6 +38,7 @@ export function getUpstashRedis(): Redis | null {
     globalForRedis.__upstashRedis = new Redis({
       url: creds.url,
       token: creds.token,
+      keepAlive: false,
     });
   }
   return globalForRedis.__upstashRedis;
