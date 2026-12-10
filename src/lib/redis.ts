@@ -38,6 +38,7 @@ export function getUpstashRedis(): Redis | null {
     globalForRedis.__upstashRedis = new Redis({
       url: creds.url,
       token: creds.token,
+      keepAlive: false,
     });
   }
   return globalForRedis.__upstashRedis;
@@ -56,22 +57,44 @@ function getDevStore(): Map<string, DevEntry> {
   return globalForRedis.__devStore;
 }
 
+function pruneExpiredDevEntries(store: Map<string, DevEntry>, now: number) {
+  for (const [k, entry] of store.entries()) {
+    if (entry.expiresAt <= now) {
+      store.delete(k);
+    }
+  }
+}
+
 export async function storeSet(
   key: string,
   value: string,
-  ttlSeconds: number
-): Promise<void> {
+  ttlSeconds: number,
+  options?: { nx?: boolean }
+): Promise<boolean> {
   const redis = getUpstashRedis();
   if (redis) {
-    await redis.set(key, value, { ex: ttlSeconds });
-    return;
+    const result = options?.nx
+      ? await redis.set(key, value, { ex: ttlSeconds, nx: true })
+      : await redis.set(key, value, { ex: ttlSeconds });
+    return result !== null;
   }
 
   const store = getDevStore();
+  const now = Date.now();
+  pruneExpiredDevEntries(store, now);
+
+  if (options?.nx) {
+    const existing = store.get(key);
+    if (existing && existing.expiresAt > now) {
+      return false;
+    }
+  }
+
   store.set(key, {
     value,
-    expiresAt: Date.now() + ttlSeconds * 1000,
+    expiresAt: now + ttlSeconds * 1000,
   });
+  return true;
 }
 
 export async function storeGet(key: string): Promise<unknown> {

@@ -31,6 +31,13 @@ function getUpstashLimiter(): Ratelimit | null {
 }
 
 export function getClientIp(request: Request): string {
+  const vercelIp = request.headers.get('x-vercel-forwarded-for');
+  if (vercelIp) {
+    const first = vercelIp.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
     const first = forwarded.split(',')[0]?.trim();
@@ -39,6 +46,17 @@ export function getClientIp(request: Request): string {
   const realIp = request.headers.get('x-real-ip')?.trim();
   if (realIp) return realIp;
   return '127.0.0.1';
+}
+
+function pruneBuckets(buckets: Map<string, number[]>, windowStart: number) {
+  for (const [key, timestamps] of buckets.entries()) {
+    const active = timestamps.filter((t) => t > windowStart);
+    if (active.length === 0) {
+      buckets.delete(key);
+    } else if (active.length !== timestamps.length) {
+      buckets.set(key, active);
+    }
+  }
 }
 
 export async function checkRateLimit(ip: string): Promise<RateLimitResult> {
@@ -60,6 +78,8 @@ export async function checkRateLimit(ip: string): Promise<RateLimitResult> {
 
   const now = Date.now();
   const windowStart = now - RATE_LIMIT_WINDOW_MS;
+  pruneBuckets(globalForLimiter.__devRateBuckets, windowStart);
+
   const timestamps = (globalForLimiter.__devRateBuckets.get(ip) ?? []).filter(
     (t) => t > windowStart
   );

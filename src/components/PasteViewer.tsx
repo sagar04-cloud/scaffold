@@ -77,10 +77,13 @@ export function PasteViewer({
   initialNow,
   isNewlyCreated = false,
 }: PasteViewerProps) {
-  const [remainingMs, setRemainingMs] = useState(() =>
-    Math.max(0, expiresAt - initialNow)
-  );
+  // Anchor countdown to server-measured remaining ms so client clock skew cannot break expiry
+  const initialRemainingRef = useRef(Math.max(0, expiresAt - initialNow));
+  const mountedAtRef = useRef<number | null>(null);
+
+  const [remainingMs, setRemainingMs] = useState(initialRemainingRef.current);
   const [shareUrl, setShareUrl] = useState(`/${id}`);
+  const [createdLabel, setCreatedLabel] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -90,20 +93,34 @@ export function PasteViewer({
 
   useEffect(() => {
     setShareUrl(`${window.location.origin}/${id}`);
-  }, [id]);
+    setCreatedLabel(
+      new Date(createdAt).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    );
+  }, [id, createdAt]);
 
   useEffect(() => {
+    mountedAtRef.current = Date.now();
+
     const update = () => {
-      setRemainingMs(Math.max(0, expiresAt - Date.now()));
+      const mountedAt = mountedAtRef.current ?? Date.now();
+      const elapsed = Math.max(0, Date.now() - mountedAt);
+      setRemainingMs(Math.max(0, initialRemainingRef.current - elapsed));
     };
+
     update();
     const timer = setInterval(update, 500);
+    document.addEventListener('visibilitychange', update);
+
     return () => {
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
       if (linkTimerRef.current) clearTimeout(linkTimerRef.current);
       if (textTimerRef.current) clearTimeout(textTimerRef.current);
     };
-  }, [expiresAt]);
+  }, []);
 
   const byteLength = useMemo(
     () => new TextEncoder().encode(content).length,
@@ -147,6 +164,18 @@ export function PasteViewer({
     setCopiedText(true);
     if (textTimerRef.current) clearTimeout(textTimerRef.current);
     textTimerRef.current = setTimeout(() => setCopiedText(false), 1800);
+  }
+
+  function downloadPaste() {
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${id}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 
   return (
@@ -221,6 +250,7 @@ export function PasteViewer({
             <span className="text-[var(--text-muted)] tabular-nums">
               {lineCount} {lineCount === 1 ? 'line' : 'lines'} &middot;{' '}
               {formatBytes(byteLength)}
+              {createdLabel ? ` · Created ${createdLabel}` : ''}
             </span>
           </div>
 
@@ -239,10 +269,47 @@ export function PasteViewer({
 
             <button
               type="button"
+              onClick={downloadPaste}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1.5 font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)] cursor-pointer"
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span>Download</span>
+            </button>
+
+            <button
+              type="button"
               onClick={copyContent}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1.5 font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)] cursor-pointer"
             >
-              {copiedText ? 'Copied text' : 'Copy text'}
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+              </svg>
+              <span>{copiedText ? 'Copied text' : 'Copy text'}</span>
             </button>
 
             <button
@@ -250,7 +317,21 @@ export function PasteViewer({
               onClick={copyLink}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1.5 font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-muted)] cursor-pointer"
             >
-              {copiedLink ? 'Copied link' : 'Copy link'}
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+              <span>{copiedLink ? 'Copied link' : 'Copy link'}</span>
             </button>
 
             <Link
@@ -292,7 +373,15 @@ export function PasteViewer({
             <span className="text-[var(--text-subtle)]">&middot;</span>
             <span>Plain text</span>
           </div>
-          <span className="text-[11px] text-[var(--text-subtle)]">Read-only</span>
+
+          <a
+            href={`/api/paste/${id}?format=raw`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[11px] font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
+          >
+            Raw
+          </a>
         </div>
 
         <div className={wrapLines ? '' : 'overflow-x-auto'}>
