@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   DEFAULT_TTL_SECONDS,
@@ -21,6 +21,7 @@ const UNIT_SECONDS: Record<CustomUnit, number> = {
 
 export function PasteForm() {
   const router = useRouter();
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [content, setContent] = useState('');
   const [selectedPreset, setSelectedPreset] = useState<number | 'custom'>(
     DEFAULT_TTL_SECONDS
@@ -34,8 +35,14 @@ export function PasteForm() {
     () => new TextEncoder().encode(content).length,
     [content]
   );
+  const lineCount = useMemo(
+    () => (content.length === 0 ? 0 : content.split('\n').length),
+    [content]
+  );
 
+  const usagePercent = Math.min(100, (byteLength / MAX_PASTE_BYTES) * 100);
   const isOversized = byteLength > MAX_PASTE_BYTES;
+  const isNearLimit = !isOversized && byteLength > MAX_PASTE_BYTES * 0.9;
   const isEmpty = content.trim().length === 0;
 
   const resolvedTtlSeconds = useMemo(() => {
@@ -106,124 +113,250 @@ export function PasteForm() {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
       void handleSubmit();
+      return;
+    }
+
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      const next = `${content.slice(0, start)}  ${content.slice(end)}`;
+      setContent(next);
+      requestAnimationFrame(() => {
+        if (textareaRef.current) {
+          textareaRef.current.selectionStart = start + 2;
+          textareaRef.current.selectionEnd = start + 2;
+        }
+      });
     }
   }
 
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
-        <textarea
-          value={content}
-          onChange={(e) => {
-            setContent(e.target.value);
-            if (error) setError(null);
-          }}
-          onKeyDown={handleKeyDown}
-          placeholder="Paste text or code here..."
-          spellCheck={false}
-          autoFocus
-          rows={16}
-          aria-label="Paste content"
-          className="mono block w-full resize-y bg-transparent p-4 text-sm leading-relaxed outline-none placeholder:text-[var(--text-muted)]"
-        />
+  function handleClear() {
+    setContent('');
+    setError(null);
+    textareaRef.current?.focus();
+  }
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--surface-muted)] px-4 py-2 text-xs text-[var(--text-muted)]">
-          <span>
-            <span
-              className={
-                isOversized
-                  ? 'font-medium text-red-600 dark:text-red-400'
-                  : byteLength > MAX_PASTE_BYTES * 0.9
-                    ? 'font-medium text-amber-600 dark:text-amber-400'
-                    : ''
-              }
-            >
-              {formatBytes(byteLength)}
-            </span>{' '}
-            / 200.0 KB
-          </span>
-          <span className="hidden sm:inline">Ctrl/Cmd + Enter to publish</span>
-        </div>
+  return (
+    <div className="space-y-6">
+      <div className="space-y-1">
+        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
+          Share a snippet
+        </h1>
+        <p className="text-sm text-[var(--text-muted)]">
+          Paste text or code, choose an expiration time, and share a temporary link.
+        </p>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-[var(--text-muted)] mr-1">
-            Expires in
-          </span>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm transition-all focus-within:border-[var(--border-strong)] focus-within:ring-4 focus-within:ring-[var(--ring-soft)]">
+          <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-2.5 text-xs text-[var(--text-muted)]">
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-[var(--text)]">Editor</span>
+              <span className="text-[var(--text-subtle)]">&middot;</span>
+              <span>Plain text</span>
+            </div>
 
-          {TTL_PRESETS.map((preset) => {
-            const active = selectedPreset === preset.seconds;
-            return (
+            <div className="flex items-center gap-3">
+              {lineCount > 0 && (
+                <span className="tabular-nums text-[var(--text-subtle)]">
+                  {lineCount} {lineCount === 1 ? 'line' : 'lines'}
+                </span>
+              )}
+              {content.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClear}
+                  className="rounded px-1.5 py-0.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--text)] cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <textarea
+            ref={textareaRef}
+            value={content}
+            onChange={(e) => {
+              setContent(e.target.value);
+              if (error) setError(null);
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder="Paste code, logs, or notes here..."
+            spellCheck={false}
+            autoFocus
+            rows={15}
+            aria-label="Paste content"
+            className="mono block w-full resize-y bg-transparent p-4 text-[13.5px] leading-6 outline-none placeholder:text-[var(--text-subtle)] sm:p-5"
+          />
+
+          <div className="border-t border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
+              <div className="flex items-center gap-3">
+                <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                  <div
+                    className={`h-full transition-all duration-150 ${
+                      isOversized
+                        ? 'bg-red-500'
+                        : isNearLimit
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                    }`}
+                    style={{ width: `${usagePercent}%` }}
+                  />
+                </div>
+                <span className="tabular-nums">
+                  <span
+                    className={
+                      isOversized
+                        ? 'font-semibold text-red-600 dark:text-red-400'
+                        : isNearLimit
+                          ? 'font-semibold text-amber-600 dark:text-amber-400'
+                          : 'font-medium text-[var(--text)]'
+                    }
+                  >
+                    {formatBytes(byteLength)}
+                  </span>{' '}
+                  / 200.0 KB
+                </span>
+              </div>
+
+              <div className="hidden items-center gap-1.5 text-[11px] text-[var(--text-subtle)] sm:flex">
+                <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-sans text-[10px] font-medium text-[var(--text-muted)]">
+                  Ctrl
+                </kbd>
+                <span>+</span>
+                <kbd className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-sans text-[10px] font-medium text-[var(--text-muted)]">
+                  Enter
+                </kbd>
+                <span className="ml-0.5">to publish</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-medium text-[var(--text-muted)]">
+              Expires in
+            </span>
+
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] p-1">
+              {TTL_PRESETS.map((preset) => {
+                const active = selectedPreset === preset.seconds;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setSelectedPreset(preset.seconds)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-2xs'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+
               <button
-                key={preset.label}
                 type="button"
-                onClick={() => setSelectedPreset(preset.seconds)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-[var(--accent)] text-[var(--accent-text)]'
-                    : 'bg-[var(--surface-muted)] text-[var(--text)] hover:opacity-80'
+                onClick={() => setSelectedPreset('custom')}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-all cursor-pointer ${
+                  selectedPreset === 'custom'
+                    ? 'bg-[var(--accent)] text-[var(--accent-text)] shadow-2xs'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]'
                 }`}
               >
-                {preset.label}
+                Custom
               </button>
-            );
-          })}
+            </div>
+
+            {selectedPreset === 'custom' && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={customValue}
+                  onChange={(e) => setCustomValue(e.target.value)}
+                  aria-label="Custom expiry duration"
+                  className="w-16 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium tabular-nums outline-none focus:border-[var(--border-strong)]"
+                />
+                <select
+                  value={customUnit}
+                  onChange={(e) => setCustomUnit(e.target.value as CustomUnit)}
+                  aria-label="Custom expiry unit"
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium outline-none focus:border-[var(--border-strong)]"
+                >
+                  <option value="minutes">min</option>
+                  <option value="hours">hr</option>
+                  <option value="days">days</option>
+                </select>
+              </div>
+            )}
+          </div>
 
           <button
-            type="button"
-            onClick={() => setSelectedPreset('custom')}
-            className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-              selectedPreset === 'custom'
-                ? 'bg-[var(--accent)] text-[var(--accent-text)]'
-                : 'bg-[var(--surface-muted)] text-[var(--text)] hover:opacity-80'
-            }`}
+            type="submit"
+            disabled={submitting || isEmpty || isOversized || isTtlInvalid}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-5 py-2.5 text-sm font-medium text-[var(--accent-text)] shadow-xs transition-all hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
           >
-            Custom
+            {submitting ? (
+              <>
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                <span>Publishing...</span>
+              </>
+            ) : (
+              <>
+                <span>Publish snippet</span>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                  <polyline points="12 5 19 12 12 19" />
+                </svg>
+              </>
+            )}
           </button>
-
-          {selectedPreset === 'custom' && (
-            <div className="flex items-center gap-1.5 ml-1">
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={customValue}
-                onChange={(e) => setCustomValue(e.target.value)}
-                aria-label="Custom expiry duration"
-                className="w-16 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-xs outline-none focus:border-[var(--text)]"
-              />
-              <select
-                value={customUnit}
-                onChange={(e) => setCustomUnit(e.target.value as CustomUnit)}
-                aria-label="Custom expiry unit"
-                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs outline-none focus:border-[var(--text)]"
-              >
-                <option value="minutes">min</option>
-                <option value="hours">hr</option>
-                <option value="days">days</option>
-              </select>
-            </div>
-          )}
         </div>
 
-        <button
-          type="submit"
-          disabled={submitting || isEmpty || isOversized || isTtlInvalid}
-          className="inline-flex items-center justify-center rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-text)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-        >
-          {submitting ? 'Publishing...' : 'Publish'}
-        </button>
-      </div>
-
-      {error && (
-        <div
-          role="alert"
-          className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
-        >
-          {error}
-        </div>
-      )}
-    </form>
+        {error && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <line x1="12" y1="8" x2="12" y2="12" />
+              <line x1="12" y1="16" x2="12.01" y2="16" />
+            </svg>
+            <span>{error}</span>
+          </div>
+        )}
+      </form>
+    </div>
   );
 }

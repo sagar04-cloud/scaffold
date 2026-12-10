@@ -1,25 +1,39 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #fafafa;
+  --bg: #f7f7f8;
+  --bg-glow: rgba(16, 185, 129, 0.06);
   --surface: #ffffff;
-  --surface-muted: #f4f4f5;
-  --border: #e4e4e7;
-  --text: #18181b;
-  --text-muted: #71717a;
-  --accent: #18181b;
+  --surface-muted: #f3f4f6;
+  --surface-subtle: #fafafa;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --ring: rgba(24, 24, 27, 0.2);
+  --ring-soft: rgba(24, 24, 27, 0.05);
+  --text: #111827;
+  --text-muted: #6b7280;
+  --text-subtle: #9ca3af;
+  --accent: #111827;
+  --accent-hover: #1f2937;
   --accent-text: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0c0c0e;
-    --surface: #141417;
-    --surface-muted: #1c1c21;
-    --border: #27272a;
+    --bg: #09090b;
+    --bg-glow: rgba(16, 185, 129, 0.07);
+    --surface: #111114;
+    --surface-muted: #1b1b20;
+    --surface-subtle: #141418;
+    --border: #242429;
+    --border-strong: #34343c;
+    --ring: rgba(244, 244, 245, 0.22);
+    --ring-soft: rgba(244, 244, 245, 0.05);
     --text: #f4f4f5;
     --text-muted: #a1a1aa;
+    --text-subtle: #71717a;
     --accent: #f4f4f5;
+    --accent-hover: #e4e4e7;
     --accent-text: #09090b;
   }
 }
@@ -27,15 +41,26 @@
 html,
 body {
   background-color: var(--bg);
+  background-image: radial-gradient(
+    ellipse 80% 40% at 50% -10%,
+    var(--bg-glow),
+    transparent
+  );
   color: var(--text);
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
     Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 pre,
 code,
+.mono,
 textarea.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    "Liberation Mono", "Courier New", monospace;
+  font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", SFMono-Regular, Menlo,
+    Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+textarea.mono {
+  tab-size: 2;
 }
