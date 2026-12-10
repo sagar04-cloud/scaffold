@@ -4,7 +4,7 @@ import { getPaste } from '@/lib/paste';
 export const dynamic = 'force-dynamic';
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
@@ -19,6 +19,18 @@ export async function GET(
           headers: { 'Cache-Control': 'no-store' },
         }
       );
+    }
+
+    const { searchParams } = new URL(request.url);
+    if (searchParams.get('format') === 'raw') {
+      return new Response(paste.content, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
     }
 
     return NextResponse.json(

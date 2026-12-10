@@ -12,28 +12,40 @@ export interface PasteRecord extends StoredPaste {
   id: string;
 }
 
+const MAX_ID_ATTEMPTS = 3;
 const pasteKey = (id: string) => `paste:${id}`;
 
 export async function createPaste(
   content: string,
   ttlSeconds: number
 ): Promise<PasteRecord> {
-  const id = nanoid(10);
-  const createdAt = Date.now();
-  const expiresAt = createdAt + ttlSeconds * 1000;
+  for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt++) {
+    const id = nanoid(10);
+    const createdAt = Date.now();
+    const expiresAt = createdAt + ttlSeconds * 1000;
 
-  const payload: StoredPaste = {
-    content,
-    createdAt,
-    expiresAt,
-  };
+    const payload: StoredPaste = {
+      content,
+      createdAt,
+      expiresAt,
+    };
 
-  await storeSet(pasteKey(id), JSON.stringify(payload), ttlSeconds);
+    const inserted = await storeSet(
+      pasteKey(id),
+      JSON.stringify(payload),
+      ttlSeconds,
+      { nx: true }
+    );
 
-  return {
-    id,
-    ...payload,
-  };
+    if (inserted) {
+      return {
+        id,
+        ...payload,
+      };
+    }
+  }
+
+  throw new Error('Failed to allocate a unique paste ID.');
 }
 
 function parseStoredPaste(raw: unknown): StoredPaste | null {
